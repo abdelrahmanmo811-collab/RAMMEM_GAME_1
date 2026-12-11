@@ -1,0 +1,6 @@
+{
+  "name": "RAMMEM — رَمِّم",
+  "description": "Interactive ancient Egyptian golden pharaoh mask restoration game powered by real-time MediaPipe hand tracking, adaptive AI difficulty, Arabic voice narration, and Chart.js performance analytics.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": []
+}
