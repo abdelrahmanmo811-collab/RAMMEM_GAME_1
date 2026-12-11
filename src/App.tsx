@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useState,
+  type ErrorInfo,
+  type ReactNode,
+} from 'react';
 import { Volume2 } from 'lucide-react';
 import { AmbientParticles } from './components/AmbientParticles';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
@@ -33,10 +40,167 @@ import { voiceService } from './services/voiceService';
 import type {
   ControlMode,
   GameSettings,
+  Language,
   ScreenId,
   SessionRecord,
   TrainingExerciseRun,
 } from './types/game';
+
+interface AppErrorBoundaryProps {
+  children: ReactNode;
+  language?: Language;
+  resetKey?: string | number;
+  onReturnToMenu?: () => void;
+}
+
+interface AppErrorBoundaryState {
+  hasError: boolean;
+  error: Error | null;
+  errorInfo: ErrorInfo | null;
+  recoveryEpoch: number;
+}
+
+export class AppErrorBoundary extends Component<
+  AppErrorBoundaryProps,
+  AppErrorBoundaryState
+> {
+  public state: AppErrorBoundaryState = {
+    hasError: false,
+    error: null,
+    errorInfo: null,
+    recoveryEpoch: 0,
+  };
+
+  public static getDerivedStateFromError(
+    error: Error
+  ): Partial<AppErrorBoundaryState> {
+    return { hasError: true, error };
+  }
+
+  public componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
+    console.error('[RAMMEM ErrorBoundary]', error, errorInfo);
+    this.setState({ errorInfo });
+  }
+
+  public componentDidUpdate(prevProps: AppErrorBoundaryProps): void {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: null, errorInfo: null });
+    }
+  }
+
+  private getLanguage(): Language {
+    if (this.props.language === 'ar' || this.props.language === 'en') {
+      return this.props.language;
+    }
+    try {
+      return loadSettings().language;
+    } catch {
+      return 'ar';
+    }
+  }
+
+  private handleReturnToMenu = () => {
+    try {
+      cameraService.stopCamera();
+      audioService.stopAmbient();
+      voiceService.cancelSpeech();
+    } catch {
+      // Ignore cleanup failures during error recovery
+    }
+    this.setState((prev) => ({
+      hasError: false,
+      error: null,
+      errorInfo: null,
+      recoveryEpoch: prev.recoveryEpoch + 1,
+    }));
+    this.props.onReturnToMenu?.();
+  };
+
+  private handleReload = () => {
+    try {
+      window.location.reload();
+    } catch {
+      this.handleReturnToMenu();
+    }
+  };
+
+  public render(): ReactNode {
+    if (!this.state.hasError) {
+      return (
+        <div key={this.state.recoveryEpoch} className="contents">
+          {this.props.children}
+        </div>
+      );
+    }
+
+    const lang = this.getLanguage();
+    const isAr = lang === 'ar';
+    const title = isAr
+      ? 'حدث خطأ غير متوقع في عرض الواجهة'
+      : 'An unexpected display error occurred';
+    const subtitle = isAr
+      ? 'تم إيقاف الشاشة المتأثرة بأمان لحماية بياناتك. لم يتم حذف أي سجل جلسات أو تدريب من جهازك.'
+      : 'The affected view was safely stopped to protect your session. No saved session or training history was deleted.';
+    const menuLabel = isAr ? 'العودة إلى القائمة الرئيسية' : 'Return to Main Menu';
+    const reloadLabel = isAr ? 'إعادة تحميل التطبيق' : 'Reload Application';
+    const diagSummary = isAr
+      ? 'تفاصيل الخطأ للمطورين'
+      : 'Developer Error Diagnostics';
+
+    const errorDetails = [
+      this.state.error
+        ? `${this.state.error.name}: ${this.state.error.message}`
+        : 'Unknown error',
+      this.state.errorInfo?.componentStack ?? this.state.error?.stack ?? '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    return (
+      <div
+        dir={isAr ? 'rtl' : 'ltr'}
+        role="alert"
+        className="mx-auto flex min-h-[70vh] max-w-2xl items-center justify-center px-6 py-12 text-[#EDE3CE]"
+      >
+        <div className="w-full rounded-2xl border border-[#D4AF37]/35 bg-[#12100D] p-8 shadow-2xl">
+          <h1 className="font-display text-2xl font-bold text-[#E8C96A]">
+            {title}
+          </h1>
+          <p className="mt-3 text-sm leading-relaxed text-[#C7B99D]">{subtitle}</p>
+
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={this.handleReturnToMenu}
+              className="rounded-lg bg-[#D4AF37] px-5 py-2.5 text-sm font-bold text-[#090807] transition-colors hover:bg-[#E8C96A] cursor-pointer"
+            >
+              {menuLabel}
+            </button>
+            <button
+              type="button"
+              onClick={this.handleReload}
+              className="rounded-lg border border-[#149A9A]/50 bg-[#1B1712] px-5 py-2.5 text-sm font-semibold text-[#EDE3CE] transition-colors hover:border-[#149A9A] cursor-pointer"
+            >
+              {reloadLabel}
+            </button>
+          </div>
+
+          <details className="mt-6 rounded-xl border border-[#D4AF37]/15 bg-[#090807]/80 p-3 text-xs text-[#A89B82]">
+            <summary className="cursor-pointer font-semibold text-[#E8C96A]">
+              {diagSummary}
+            </summary>
+            <pre
+              dir="ltr"
+              className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-[#EDE3CE]/80"
+            >
+              {errorDetails}
+            </pre>
+          </details>
+        </div>
+      </div>
+    );
+  }
+}
 
 export default function App() {
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
@@ -171,6 +335,16 @@ export default function App() {
     setScreen('dashboard');
   }, []);
 
+  const handleRecoverToMenu = useCallback(() => {
+    cameraService.stopCamera();
+    audioService.stopAmbient();
+    voiceService.cancelSpeech();
+    setShowHowTo(false);
+    setShowSettings(false);
+    setShowDevSandbox(false);
+    setScreen('menu');
+  }, []);
+
   return (
     <div
       dir={settings.language === 'ar' ? 'rtl' : 'ltr'}
@@ -187,7 +361,12 @@ export default function App() {
         onStartAction={() => navigateTo('intro')}
       />
 
-      <main className="relative z-10">
+      <AppErrorBoundary
+        language={settings.language}
+        resetKey={`${screen}:${gameKey}`}
+        onReturnToMenu={handleRecoverToMenu}
+      >
+        <main className="relative z-10">
         {screen === 'menu' && (
           <MainMenuScreen
             language={settings.language}
@@ -324,6 +503,7 @@ export default function App() {
           }}
         />
       )}
+      </AppErrorBoundary>
     </div>
   );
 }

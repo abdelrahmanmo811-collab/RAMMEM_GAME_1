@@ -244,12 +244,17 @@ export function FullHandSandboxModal({
     let rafId = 0;
     let cancelled = false;
     let lastHudUpdate = 0;
+    let reportedUnavailable = false;
 
     const setupCamIfNeeded = async () => {
       if (source !== 'camera') {
         if (ownsCameraRef.current) {
           cameraService.stopCamera();
           ownsCameraRef.current = false;
+          if (videoRef.current) {
+            videoRef.current.srcObject = null;
+          }
+          handTrackingService.resetVideoClock();
         }
         setCameraError(null);
         return;
@@ -283,6 +288,7 @@ export function FullHandSandboxModal({
       ownsCameraRef.current = true;
       if (videoRef.current) {
         try {
+          handTrackingService.resetVideoClock();
           await cameraService.attachToVideo(videoRef.current, stream);
           await handTrackingService.initialize();
         } catch {
@@ -302,6 +308,16 @@ export function FullHandSandboxModal({
         const video = videoRef.current;
         if (video && video.readyState >= 2 && ownsCameraRef.current) {
           frame = handTrackingService.detectFrame(video);
+          if (!frame && !reportedUnavailable) {
+            const metrics = handTrackingService.getMetrics();
+            if (metrics.recoveryState === 'unavailable') {
+              reportedUnavailable = true;
+              setCameraError(
+                metrics.lastInferenceError ||
+                  'MediaPipe HandLandmarker became unavailable.'
+              );
+            }
+          }
         }
       } else {
         frame = createSandboxPose(presetRef.current);
@@ -335,6 +351,10 @@ export function FullHandSandboxModal({
       if (ownsCameraRef.current) {
         cameraService.stopCamera();
         ownsCameraRef.current = false;
+        if (videoRef.current) {
+          videoRef.current.srcObject = null;
+        }
+        handTrackingService.resetVideoClock();
       }
     };
   }, [drawSkeleton, isAr, source]);
